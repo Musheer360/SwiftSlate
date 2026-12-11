@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">SwiftSlate</string>
     <string name="accessibility_service_label">SwiftSlate Assistant</string>
     <string name="accessibility_service_desc">Provides system-wide AI text replacements when trigger commands are typed.</string>
@@ -155,4 +155,14 @@
     <string name="dashboard_service_killed_title">SwiftSlate was interrupted</string>
     <string name="dashboard_service_killed_message">The background service stopped unexpectedly. Re-enable it in accessibility settings to keep using commands.</string>
     <string name="dashboard_service_killed_dismiss">Dismiss</string>
+
+    <!-- Keep-alive foreground service -->
+    <string name="keep_alive_channel_name"
+        tools:ignore="MissingTranslation">Background service</string>
+    <string name="keep_alive_channel_desc"
+        tools:ignore="MissingTranslation">Keeps SwiftSlate running so commands keep working after you leave the app</string>
+    <string name="keep_alive_title"
+        tools:ignore="MissingTranslation">SwiftSlate is running</string>
+    <string name="keep_alive_text"
+        tools:ignore="MissingTranslation">Commands stay available in other apps</string>
 </resources>

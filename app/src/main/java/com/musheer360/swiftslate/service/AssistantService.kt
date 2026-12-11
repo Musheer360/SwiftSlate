@@ -130,6 +130,7 @@ class AssistantService : AccessibilityService() {
             // event path and command path already handle an uninitialized manager (#125).
             Log.w(TAG, "onServiceConnected failed; service will stay inert until re-enabled", e)
         }
+        KeepAliveService.sync(this)
     }
 
     private fun updateTriggers() {
@@ -1061,5 +1062,6 @@ class AssistantService : AccessibilityService() {
         handler.removeCallbacksAndMessages(null)
         overlayToast.dismiss()
         serviceScope.cancel()
+        KeepAliveService.stop(this)
     }
 }
