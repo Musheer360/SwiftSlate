@@ -165,4 +165,6 @@
         tools:ignore="MissingTranslation">SwiftSlate is running</string>
     <string name="keep_alive_text"
         tools:ignore="MissingTranslation">Commands stay available in other apps</string>
+    <string name="keep_alive_stop"
+        tools:ignore="MissingTranslation">Stop</string>
 </resources>

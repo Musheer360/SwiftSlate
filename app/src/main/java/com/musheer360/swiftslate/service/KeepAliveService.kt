@@ -42,6 +42,12 @@ class KeepAliveService : Service() {
      * and an uncaught throw would take the shared accessibility process down with it.
      */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Notification Stop action. The service is already running when this exists, so there is
+        // no startForegroundService() deadline to miss on this path.
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         try {
             startForeground(NOTIFICATION_ID, buildNotification())
         } catch (e: Exception) {
@@ -72,12 +78,23 @@ class KeepAliveService : Service() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val stop = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, KeepAliveService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(R.string.keep_alive_title))
             .setContentText(getString(R.string.keep_alive_text))
             .setContentIntent(openApp)
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                getString(R.string.keep_alive_stop),
+                stop
+            )
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
@@ -101,6 +118,7 @@ class KeepAliveService : Service() {
         private const val CHANNEL_ID = "keep_alive"
         private const val NOTIFICATION_ID = 1001
         private const val TAG = "KeepAliveService"
+        private const val ACTION_STOP = "com.musheer360.swiftslate.action.STOP_KEEP_ALIVE"
 
         /**
          * Starts the service while the accessibility service is enabled and stops it when it is
