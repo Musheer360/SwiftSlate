@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.musheer360.swiftslate.service.KeepAliveService
 import com.musheer360.swiftslate.ui.CommandsScreen
 import com.musheer360.swiftslate.ui.DashboardScreen
 import com.musheer360.swiftslate.ui.KeysScreen
@@ -56,6 +57,14 @@ class MainActivity : ComponentActivity() {
                 SwiftSlateMainScreen()
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // onResume, not onCreate: enabling accessibility in system Settings stops this activity
+        // but does not destroy it, so onCreate never re-runs on the way back. A visible activity
+        // is also the only reliable way past Android 12+'s background FGS start restriction.
+        KeepAliveService.sync(this)
     }
 }
 
