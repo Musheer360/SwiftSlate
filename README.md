@@ -236,7 +236,7 @@ Beyond AI, you can create **text replacer commands** that run **entirely offline
 
 | Requirement | Details |
 |:------------|:--------|
-| **Android Device** | Android 6.0+ (API 23 or higher) |
+| **Android Device** | Android 8.0+ (API 26 or higher) |
 | **API Key** | Free Gemini key at [aistudio.google.com](https://aistudio.google.com), or a key from Groq / any OpenAI-compatible provider. *Not required for text replacer commands.* |
 
 ### Installation
@@ -542,7 +542,7 @@ Adding a translation is a single directory: drop `values-<locale>/strings.xml` i
 <tr><td><strong>Core Service</strong></td><td>Android Accessibility Service</td></tr>
 <tr><td><strong>Build System</strong></td><td>Gradle with Kotlin DSL</td></tr>
 <tr><td><strong>Java Target</strong></td><td>JDK 17</td></tr>
-<tr><td><strong>Min SDK</strong></td><td>API 23 (Android 6.0)</td></tr>
+<tr><td><strong>Min SDK</strong></td><td>API 26 (Android 8.0)</td></tr>
 <tr><td><strong>Target SDK</strong></td><td>API 36</td></tr>
 </table>
 

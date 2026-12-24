@@ -28,4 +28,4 @@
 - [ ] Builds cleanly with `./gradlew assembleDebug`
 - [ ] No hardcoded API keys or secrets
 - [ ] Follows existing code style (no new linters/formatters)
-- [ ] Works on API 23+ (no higher-API-only calls without version checks)
+- [ ] Works on API 26+ (no higher-API-only calls without version checks)

@@ -6,7 +6,7 @@ Thanks for wanting to contribute! Here's everything you need to know.
 
 - **Zero external dependencies** for networking/JSON — use `HttpURLConnection` and `org.json`
 - **Minimal APK size** — currently ~1.4 MB, keep it that way
-- **API 23+ compatibility** — every feature must work on Android 6.0+
+- **API 26+ compatibility** — every feature must work on Android 8.0+
 - **Privacy first** — no analytics, no telemetry, no data leaves the device except to the user's configured AI provider
 
 ## Development Setup
@@ -70,7 +70,7 @@ manual testing on a real device is still essential:
 5. **Check the undo command** — `?undo` should restore previous text
 6. **Test the text-selection popup** — select text in an app, tap SwiftSlate in the Copy/Share
    menu, run a command, and confirm Insert/Copy work — with accessibility enabled and disabled
-7. **Verify on API 23** — if you use any newer API, guard it with a version check
+7. **Verify on API 26** — if you use any newer API, guard it with a version check
 
 ## Code Style
 
@@ -90,7 +90,7 @@ manual testing on a real device is still essential:
 ## What I Won't Merge
 
 - PRs that add third-party networking/JSON libraries
-- Changes that break API 23 compatibility without version guards
+- Changes that break API 26 compatibility without version guards
 - Features that collect user data or add telemetry
 - Code that doesn't build cleanly
 
