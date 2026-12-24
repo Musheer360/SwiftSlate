@@ -1,0 +1,8 @@
+- chore: raise minSdk to 26 (Android 8.0)
+- fix(api): retry without temperature when model rejects sampling params (#187)
+- fix(custom): support keyless local endpoints and auto-select fetched model (#211)
+- fix(models): scope keys per provider and surface model fetch errors (#209)
+- fix(keys): fall back when unlocked-device keystore generation fails (#201)
+- chore(deps): bump gradle-wrapper from 9.8.0 to 9.8.2
+- chore(deps): bump org.jetbrains.kotlin.plugin.compose
+- chore(d
