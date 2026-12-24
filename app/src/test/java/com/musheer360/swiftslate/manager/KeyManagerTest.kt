@@ -337,4 +337,75 @@ class KeyManagerTest {
         val wait = keyManager.getShortestWaitTimeMs()!!
         assertTrue("expected ~300s, was ${wait}ms", wait in 290_000..300_000)
     }
+
+    // --- initKeyWithFallback (issue #201) ---
+
+    @Test
+    fun initKeyWithFallback_freshInstallFallsBackWhenUnlockedKeyFails() {
+        val calls = mutableListOf<String>()
+        val ok = initKeyWithFallback(
+            hasExistingKey = false,
+            hasStoredKeys = false,
+            shouldRequireUnlocked = true,
+            tryCreateAndVerify = { requireUnlocked ->
+                calls.add("create:$requireUnlocked")
+                if (requireUnlocked) throw IllegalStateException("Keystore2 rejected flag")
+            },
+            tryVerifyExisting = { calls.add("verifyExisting") },
+            deleteAlias = { calls.add("delete") }
+        )
+        assertTrue(ok)
+        assertEquals(listOf("create:true", "delete", "create:false"), calls)
+    }
+
+    @Test
+    fun initKeyWithFallback_freshInstallSkipsFlagWhenNotRequired() {
+        val calls = mutableListOf<String>()
+        val ok = initKeyWithFallback(
+            hasExistingKey = false,
+            hasStoredKeys = false,
+            shouldRequireUnlocked = false,
+            tryCreateAndVerify = { requireUnlocked -> calls.add("create:$requireUnlocked") },
+            tryVerifyExisting = { calls.add("verifyExisting") },
+            deleteAlias = { calls.add("delete") }
+        )
+        assertTrue(ok)
+        assertEquals(listOf("create:false"), calls)
+    }
+
+    @Test
+    fun initKeyWithFallback_existingBrokenUnusedAliasSelfHeals() {
+        val calls = mutableListOf<String>()
+        val ok = initKeyWithFallback(
+            hasExistingKey = true,
+            hasStoredKeys = false,
+            shouldRequireUnlocked = true,
+            tryCreateAndVerify = { requireUnlocked -> calls.add("create:$requireUnlocked") },
+            tryVerifyExisting = {
+                calls.add("verifyExisting")
+                throw IllegalStateException("Device not secure")
+            },
+            deleteAlias = { calls.add("delete") }
+        )
+        assertTrue(ok)
+        assertEquals(listOf("verifyExisting", "delete", "create:false"), calls)
+    }
+
+    @Test
+    fun initKeyWithFallback_existingAliasWithStoredKeysIsNeverVerifiedOrDeleted() {
+        val calls = mutableListOf<String>()
+        val ok = initKeyWithFallback(
+            hasExistingKey = true,
+            hasStoredKeys = true,
+            shouldRequireUnlocked = true,
+            tryCreateAndVerify = { requireUnlocked -> calls.add("create:$requireUnlocked") },
+            tryVerifyExisting = {
+                calls.add("verifyExisting")
+                throw IllegalStateException("should not run")
+            },
+            deleteAlias = { calls.add("delete") }
+        )
+        assertTrue(ok)
+        assertTrue("must not touch existing live key: $calls", calls.isEmpty())
+    }
 }
