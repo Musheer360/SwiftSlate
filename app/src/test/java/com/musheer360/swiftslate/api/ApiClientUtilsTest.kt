@@ -282,4 +282,31 @@ class ApiClientUtilsTest {
         assertEquals(emptyList<String>(), ApiClientUtils.parseModelIds("""{"data":[]}"""))
         assertEquals(emptyList<String>(), ApiClientUtils.parseModelIds("""{"something":"else"}"""))
     }
+
+    // --- buildModelProbePaths (issue #209) ---
+
+    @Test
+    fun buildModelProbePaths_respectsFallbackFlagAndV1Suffix() {
+        assertEquals(
+            listOf("https://api.groq.com/openai/v1/models"),
+            OpenAICompatibleClient.buildModelProbePaths("https://api.groq.com/openai/v1/", includeFallbackPaths = false)
+        )
+        assertEquals(
+            listOf(
+                "http://localhost:8080/v1/models",
+                "http://localhost:8080/v1/api/tags",
+                "http://localhost:8080/v1/api/models"
+            ),
+            OpenAICompatibleClient.buildModelProbePaths("http://localhost:8080/v1", includeFallbackPaths = true)
+        )
+        assertEquals(
+            listOf(
+                "http://localhost:11434/v1/models",
+                "http://localhost:11434/models",
+                "http://localhost:11434/api/tags",
+                "http://localhost:11434/api/models"
+            ),
+            OpenAICompatibleClient.buildModelProbePaths("http://localhost:11434", includeFallbackPaths = true)
+        )
+    }
 }

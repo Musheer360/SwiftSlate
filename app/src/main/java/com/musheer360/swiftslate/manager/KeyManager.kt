@@ -2,6 +2,8 @@ package com.musheer360.swiftslate.manager
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.musheer360.swiftslate.model.PrefKeys
+import com.musheer360.swiftslate.model.ProviderType
 import org.json.JSONArray
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -22,9 +24,12 @@ class KeyManager internal constructor(
     )
 
     private val prefs: SharedPreferences = context.getSharedPreferences("secure_keys_prefs", Context.MODE_PRIVATE)
+    private val settingsPrefs: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     companion object {
+        /** Pre-provider shared pool, migrated once to the active provider on first read. */
         private const val PREF_KEY_ARRAY = "keys_array"
+        private const val PREF_KEY_ARRAY_PREFIX = "keys_array_"
         private const val CACHE_TTL_MS = 5_000L
         private const val MAX_KEY_LENGTH = 256
         // Invalid-key marks expire. A 403 is not always the key's fault (e.g. selecting a
@@ -53,6 +58,8 @@ class KeyManager internal constructor(
     @Volatile
     private var cachedKeys: List<String>? = null
     @Volatile
+    private var cachedProvider: String? = null
+    @Volatile
     private var cacheTimestamp = 0L
     /**
      * Ciphertext [cachedKeys] was decrypted from, so an expired TTL can be revalidated with a
@@ -69,16 +76,37 @@ class KeyManager internal constructor(
     private fun JSONArray.toStringList(): List<String> =
         (0 until length()).map { getString(it) }
 
+    private fun activeProvider(): String =
+        ProviderType.sanitize(settingsPrefs.getString(PrefKeys.PROVIDER_TYPE, null))
+
+    private fun storageKey(provider: String): String =
+        "$PREF_KEY_ARRAY_PREFIX${ProviderType.sanitize(provider)}"
+
     @Synchronized
-    fun getKeys(): List<String> {
+    fun getKeys(provider: String = activeProvider()): List<String> {
+        val normalized = ProviderType.sanitize(provider)
         val now = System.currentTimeMillis()
         val cached = cachedKeys
-        if (cached != null && now - cacheTimestamp < CACHE_TTL_MS) return cached
-        val stored = prefs.getString(PREF_KEY_ARRAY, null) ?: return emptyList()
+        if (cached != null && cachedProvider == normalized && now - cacheTimestamp < CACHE_TTL_MS) return cached
+        val key = storageKey(normalized)
+        var stored = prefs.getString(key, null)
+        // One-time migration from the pre-provider shared pool into whichever provider is active
+        // on first read, so existing Gemini, Groq, and Custom users keep their configured keys.
+        if (stored == null && normalized == activeProvider()) {
+            val legacyPool = prefs.getString(PREF_KEY_ARRAY, null)
+            if (legacyPool != null) {
+                prefs.edit().putString(key, legacyPool).remove(PREF_KEY_ARRAY).commit()
+                stored = legacyPool
+            }
+        }
+        if (stored == null) {
+            cacheKeys(normalized, emptyList(), null)
+            return emptyList()
+        }
         // TTL expired but the stored ciphertext is byte-identical, so the plaintext cannot have
         // changed: revalidate the cache rather than paying for another KeyStore decrypt. Without
         // this, every 5s of active typing re-ran AES-GCM on the accessibility service's path.
-        if (cached != null && stored == cachedCipherText) {
+        if (cached != null && cachedProvider == normalized && stored == cachedCipherText) {
             cacheTimestamp = now
             return cached
         }
@@ -86,9 +114,9 @@ class KeyManager internal constructor(
         if (isLegacyPlaintext(stored)) {
             return try {
                 val encrypted = cipher.encrypt(stored)
-                prefs.edit().putString(PREF_KEY_ARRAY, encrypted).commit()
+                prefs.edit().putString(key, encrypted).commit()
                 val list = JSONArray(stored).toStringList()
-                cacheKeys(list, encrypted)
+                cacheKeys(normalized, list, encrypted)
                 list
             } catch (_: Exception) {
                 // Encryption failed (e.g. keystore invalidated) — return the plaintext keys so
@@ -97,31 +125,34 @@ class KeyManager internal constructor(
             }
         }
         val jsonStr = cipher.decrypt(stored) ?: run {
-            cacheKeys(emptyList(), stored)
+            cacheKeys(normalized, emptyList(), stored)
             return emptyList()
         }
         val list = try { JSONArray(jsonStr).toStringList() } catch (_: Exception) { emptyList() }
-        cacheKeys(list, stored)
+        cacheKeys(normalized, list, stored)
         return list
     }
 
-    private fun cacheKeys(keys: List<String>, cipherText: String?) {
+    private fun cacheKeys(provider: String, keys: List<String>, cipherText: String?) {
         cachedKeys = keys
+        cachedProvider = provider
         cachedCipherText = cipherText
         cacheTimestamp = System.currentTimeMillis()
     }
 
     @Synchronized
-    private fun saveKeys(keys: List<String>): Boolean {
+    private fun saveKeys(keys: List<String>, provider: String): Boolean {
+        val normalized = ProviderType.sanitize(provider)
         val arr = JSONArray(keys)
         return try {
             val cipherText = cipher.encrypt(arr.toString())
-            prefs.edit().putString(PREF_KEY_ARRAY, cipherText).apply()
-            cacheKeys(keys, cipherText)
+            prefs.edit().putString(storageKey(normalized), cipherText).apply()
+            cacheKeys(normalized, keys, cipherText)
             true
         } catch (_: Exception) {
             // Invalidate: the stored value and the in-memory list may now disagree.
             cachedKeys = null
+            cachedProvider = null
             cachedCipherText = null
             cacheTimestamp = 0L
             false
@@ -129,22 +160,24 @@ class KeyManager internal constructor(
     }
 
     @Synchronized
-    fun addKey(key: String): Boolean {
+    fun addKey(key: String, provider: String = activeProvider()): Boolean {
         if (key.isBlank() || key.length > MAX_KEY_LENGTH) return false
-        val keys = getKeys().toMutableList()
+        val normalized = ProviderType.sanitize(provider)
+        val keys = getKeys(normalized).toMutableList()
         if (!keys.contains(key)) {
             keys.add(key)
-            if (!saveKeys(keys)) return false
+            if (!saveKeys(keys, normalized)) return false
         }
         invalidKeys.remove(key)
         return true
     }
 
     @Synchronized
-    fun removeKey(key: String): Boolean {
-        val keys = getKeys().toMutableList()
+    fun removeKey(key: String, provider: String = activeProvider()): Boolean {
+        val normalized = ProviderType.sanitize(provider)
+        val keys = getKeys(normalized).toMutableList()
         keys.remove(key)
-        val saved = saveKeys(keys)
+        val saved = saveKeys(keys, normalized)
         rateLimitedKeys.remove(key)
         invalidKeys.remove(key)
         return saved
@@ -161,8 +194,8 @@ class KeyManager internal constructor(
      * at all, so the command could fail with a healthy key sitting idle.
      */
     @Synchronized
-    fun getNextKey(alreadyTried: Set<String> = emptySet()): String? {
-        val keys = getKeys()
+    fun getNextKey(alreadyTried: Set<String> = emptySet(), provider: String = activeProvider()): String? {
+        val keys = getKeys(provider)
         if (keys.isEmpty()) return null
 
         val now = System.currentTimeMillis()
@@ -214,8 +247,8 @@ class KeyManager internal constructor(
         return true
     }
 
-    fun getShortestWaitTimeMs(): Long? {
-        val keys = getKeys()
+    fun getShortestWaitTimeMs(provider: String = activeProvider()): Long? {
+        val keys = getKeys(provider)
         if (keys.isEmpty()) return null
         val now = System.currentTimeMillis()
         val waits = keys.filter { !isInvalid(it) }

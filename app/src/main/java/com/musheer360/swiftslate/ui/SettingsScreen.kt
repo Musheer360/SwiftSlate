@@ -56,6 +56,7 @@ fun SettingsScreen(commandManager: CommandManager, prefs: SharedPreferences, key
     val scope = rememberCoroutineScope()
     var saveEndpointJob by remember { mutableStateOf<Job?>(null) }
     var saveModelJob by remember { mutableStateOf<Job?>(null) }
+    var modelFetchJob by remember { mutableStateOf<Job?>(null) }
 
     var providerType by remember { mutableStateOf(prefs.getString(PrefKeys.PROVIDER_TYPE, ProviderType.GEMINI) ?: ProviderType.GEMINI) }
     var providerExpanded by remember { mutableStateOf(false) }
@@ -80,6 +81,8 @@ fun SettingsScreen(commandManager: CommandManager, prefs: SharedPreferences, key
     var fetchSuccess by remember { mutableStateOf(false) }
     var isFetchingGeminiModels by remember { mutableStateOf(false) }
     var isFetchingGroqModels by remember { mutableStateOf(false) }
+    var geminiFetchError by remember { mutableStateOf<String?>(null) }
+    var groqFetchError by remember { mutableStateOf<String?>(null) }
     var apiKeys by remember { mutableStateOf<List<String>>(emptyList()) }
     val openAIClient = remember { OpenAICompatibleClient() }
     val geminiClient = remember { GeminiClient() }
@@ -98,13 +101,22 @@ fun SettingsScreen(commandManager: CommandManager, prefs: SharedPreferences, key
     val modelsLoadedMsg = stringResource(R.string.settings_fetch_models_success)
     val modelsEmptyMsg = stringResource(R.string.settings_fetch_models_empty)
     val modelsFailedMsg = stringResource(R.string.settings_fetch_models_failed)
+    val modelsLoadFailedMsg = stringResource(R.string.settings_models_load_failed)
+    val modelsEmptyProviderMsg = stringResource(R.string.settings_models_empty_provider)
     val signinRequiredMsg = stringResource(R.string.error_provider_auth_required)
 
-    // Registered keys are decrypted through the Keystore — load off the main thread, as
-    // KeysScreen does. The first key is sent as Bearer when fetching models; keyless local
-    // servers get no header at all.
-    LaunchedEffect(Unit) {
-        apiKeys = withContext(Dispatchers.IO) { keyManager.getKeys() }
+    // Registered keys are decrypted through the Keystore — load off the main thread, and reload
+    // whenever the provider changes because key storage is per provider. Blank synchronously so
+    // the auto-fetch effect cannot send the previous provider's key to the new endpoint.
+    LaunchedEffect(providerType) {
+        modelFetchJob?.cancel()
+        modelFetchJob = null
+        isFetchingGeminiModels = false
+        isFetchingGroqModels = false
+        geminiFetchError = null
+        groqFetchError = null
+        apiKeys = emptyList()
+        apiKeys = withContext(Dispatchers.IO) { keyManager.getKeys(providerType) }
     }
 
     // Fetches one provider's live model list (issue #148). Groq rides the existing
@@ -117,46 +129,87 @@ fun SettingsScreen(commandManager: CommandManager, prefs: SharedPreferences, key
         if (isGemini && isFetchingGeminiModels) return
         if (!isGemini && isFetchingGroqModels) return
 
-        val key = apiKeys.firstOrNull() ?: return
+        val keysToTry = apiKeys.ifEmpty { return }
 
-        if (isGemini) isFetchingGeminiModels = true else isFetchingGroqModels = true
-        scope.launch {
-            val result = withContext(Dispatchers.IO) {
+        if (isGemini) {
+            geminiFetchError = null
+            isFetchingGeminiModels = true
+        } else {
+            groqFetchError = null
+            isFetchingGroqModels = true
+        }
+        val launchedJob = scope.launch {
+            val thisJob = coroutineContext[Job]
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    var lastResult: Result<List<String>> = Result.success(emptyList())
+                    for (key in keysToTry) {
+                        val attempt = if (isGemini) {
+                            geminiClient.fetchModels(key)
+                        } else {
+                            openAIClient.fetchModels(key, GroqConfig.ENDPOINT, includeFallbackPaths = false).map { ids ->
+                                ids.filter { GroqModels.isChatCandidate(it) }
+                            }
+                        }
+                        lastResult = attempt
+                        if (attempt.isSuccess) break
+                        val msg = attempt.exceptionOrNull()?.message?.lowercase().orEmpty()
+                        val isAuthError = msg.contains("invalid api key") ||
+                            msg.contains("api key not valid") ||
+                            msg.contains("api_key_invalid") ||
+                            msg.contains("invalid_api_key") ||
+                            msg.contains("incorrect api key") ||
+                            msg.contains("unauthorized") ||
+                            msg.contains("permission") ||
+                            msg.contains("forbidden") ||
+                            msg.contains("401") ||
+                            msg.contains("403")
+                        if (!isAuthError) break
+                    }
+                    lastResult
+                }
+                val models = result.getOrNull().orEmpty()
+                val success = result.isSuccess && models.isNotEmpty()
+                val currentModels = if (isGemini) geminiModelList else groqModelList
+                val toCache = if (success) models else (ProviderModelsCache.get(type)?.models ?: currentModels)
+                ProviderModelsCache.put(type, ProviderModelsCache.Entry(toCache, attempted = true))
                 if (isGemini) {
-                    geminiClient.fetchModels(key)
+                    if (success) {
+                        geminiFetchError = null
+                        geminiModelList = models
+                        if (selectedModel.isBlank() && models.isNotEmpty()) {
+                            val pick = preferredModel(models, GeminiModels.DEFAULT)
+                            selectedModel = pick
+                            prefs.edit().putString(PrefKeys.GEMINI_MODEL, pick).apply()
+                        }
+                    } else if (result.isFailure) {
+                        geminiFetchError = modelsLoadFailedMsg
+                    } else {
+                        geminiFetchError = null
+                    }
                 } else {
-                    openAIClient.fetchModels(key, GroqConfig.ENDPOINT).map { ids ->
-                        ids.filter { GroqModels.isChatCandidate(it) }
+                    if (success) {
+                        groqFetchError = null
+                        groqModelList = models
+                        if (groqModel.isBlank() && models.isNotEmpty()) {
+                            val pick = preferredModel(models, GroqModels.DEFAULT)
+                            groqModel = pick
+                            prefs.edit().putString(PrefKeys.GROQ_MODEL, pick).apply()
+                        }
+                    } else if (result.isFailure) {
+                        groqFetchError = modelsLoadFailedMsg
+                    } else {
+                        groqFetchError = null
                     }
                 }
-            }
-            val models = result.getOrNull().orEmpty()
-            val success = result.isSuccess && models.isNotEmpty()
-            val currentModels = if (isGemini) geminiModelList else groqModelList
-            val toCache = if (success) models else (ProviderModelsCache.get(type)?.models ?: currentModels)
-            ProviderModelsCache.put(type, ProviderModelsCache.Entry(toCache, attempted = true))
-            if (isGemini) {
-                isFetchingGeminiModels = false
-                if (success) {
-                    geminiModelList = models
-                    if (selectedModel.isBlank() && models.isNotEmpty()) {
-                        val pick = preferredModel(models, GeminiModels.DEFAULT)
-                        selectedModel = pick
-                        prefs.edit().putString(PrefKeys.GEMINI_MODEL, pick).apply()
-                    }
-                }
-            } else {
-                isFetchingGroqModels = false
-                if (success) {
-                    groqModelList = models
-                    if (groqModel.isBlank() && models.isNotEmpty()) {
-                        val pick = preferredModel(models, GroqModels.DEFAULT)
-                        groqModel = pick
-                        prefs.edit().putString(PrefKeys.GROQ_MODEL, pick).apply()
-                    }
+            } finally {
+                if (modelFetchJob === thisJob) {
+                    if (isGemini) isFetchingGeminiModels = false else isFetchingGroqModels = false
+                    modelFetchJob = null
                 }
             }
         }
+        modelFetchJob = launchedJob
     }
 
     // Auto-fetch once per session per provider (issue #148): fires when Settings shows
@@ -340,7 +393,9 @@ fun SettingsScreen(commandManager: CommandManager, prefs: SharedPreferences, key
                     },
                     onDismiss = { modelExpanded = false },
                     isFetching = isFetchingGeminiModels,
-                    fetchingText = fetchingModelsMsg
+                    fetchingText = fetchingModelsMsg,
+                    fetchError = geminiFetchError,
+                    emptyText = modelsEmptyProviderMsg
                 )
             } else if (providerType == ProviderType.GROQ) {
                 Text(
@@ -368,7 +423,9 @@ fun SettingsScreen(commandManager: CommandManager, prefs: SharedPreferences, key
                     },
                     onDismiss = { groqModelExpanded = false },
                     isFetching = isFetchingGroqModels,
-                    fetchingText = fetchingModelsMsg
+                    fetchingText = fetchingModelsMsg,
+                    fetchError = groqFetchError,
+                    emptyText = modelsEmptyProviderMsg
                 )
             } else {
                 Text(
@@ -778,7 +835,9 @@ private fun DynamicModelDropdown(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
     isFetching: Boolean,
-    fetchingText: String
+    fetchingText: String,
+    fetchError: String?,
+    emptyText: String
 ) {
     val rhythm = LocalSlateRhythm.current
     ExposedDropdownMenuBox(
@@ -826,6 +885,23 @@ private fun DynamicModelDropdown(
                     if (models.isNotEmpty()) {
                         SlateDivider()
                     }
+                }
+                if (!isFetching && models.isEmpty()) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = fetchError ?: emptyText,
+                                fontSize = rhythm.bodySize,
+                                color = if (fetchError != null) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        },
+                        onClick = {},
+                        enabled = false
+                    )
                 }
                 models.forEach { id ->
                     DropdownMenuItem(

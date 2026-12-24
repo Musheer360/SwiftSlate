@@ -73,9 +73,9 @@ suspend fun runTextCommand(
 
     // One attempt per configured key; getNextKey skips the ones already tried, plus any that are
     // benched for rate limiting or known-invalid.
-    val maxAttempts = keyManager.getKeys().size.coerceAtLeast(1)
+    val maxAttempts = keyManager.getKeys(provider.type).size.coerceAtLeast(1)
     while (tried.size < maxAttempts) {
-        val key = keyManager.getNextKey(tried) ?: break
+        val key = keyManager.getNextKey(tried, provider.type) ?: break
         tried.add(key)
         if (!started) {
             started = true
@@ -135,7 +135,7 @@ suspend fun runTextCommand(
                     // Never bench the last remaining key: with no fallback to rotate to, the
                     // 15-minute invalid mark just turned every later trigger into "all keys
                     // invalid" with no recovery path until a process restart.
-                    if (keyManager.getKeys().size > 1) {
+                    if (keyManager.getKeys(provider.type).size > 1) {
                         keyManager.markInvalid(key)
                     }
                 }
@@ -152,7 +152,7 @@ suspend fun runTextCommand(
         }
     }
 
-    val waitMs = keyManager.getShortestWaitTimeMs()
+    val waitMs = keyManager.getShortestWaitTimeMs(provider.type)
     val failedKey = lastFailedKey
     val raw = lastErrorMsg
     return CommandOutcome.Failure(
@@ -168,13 +168,13 @@ suspend fun runTextCommand(
             lastErrorWasPermission -> context.getString(R.string.error_no_model_access)
             raw != null -> {
                 val mapped = ErrorMessages.map(raw)
-                if (mapped == R.string.error_invalid_key && failedKey != null && keyManager.getKeys().size > 1) {
+                if (mapped == R.string.error_invalid_key && failedKey != null && keyManager.getKeys(provider.type).size > 1) {
                     context.getString(R.string.error_invalid_key_with_hint, "••••" + failedKey.takeLast(4))
                 } else {
                     context.getString(mapped)
                 }
             }
-            keyManager.getKeys().isEmpty() -> context.getString(R.string.toast_no_keys)
+            keyManager.getKeys(provider.type).isEmpty() -> context.getString(R.string.toast_no_keys)
             else -> context.getString(R.string.toast_all_keys_invalid)
         }
     )

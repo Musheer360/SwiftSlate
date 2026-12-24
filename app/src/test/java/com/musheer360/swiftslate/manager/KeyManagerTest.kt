@@ -2,6 +2,8 @@ package com.musheer360.swiftslate.manager
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.musheer360.swiftslate.model.PrefKeys
+import com.musheer360.swiftslate.model.ProviderType
 import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Before
@@ -51,12 +53,16 @@ class KeyManagerTest {
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Application>()
         context.getSharedPreferences("secure_keys_prefs", 0).edit().clear().commit()
+        context.getSharedPreferences("settings", 0).edit().clear().commit()
         cipher = FakeCipher()
         keyManager = KeyManager(context, cipher)
     }
 
     private fun prefs() = ApplicationProvider.getApplicationContext<Application>()
         .getSharedPreferences("secure_keys_prefs", 0)
+
+    private fun settingsPrefs() = ApplicationProvider.getApplicationContext<Application>()
+        .getSharedPreferences("settings", 0)
 
     private fun freshManager(c: KeyCipher = cipher) =
         KeyManager(ApplicationProvider.getApplicationContext<Application>(), c)
@@ -114,7 +120,7 @@ class KeyManagerTest {
     @Test
     fun keysAreNotStoredInPlaintext() {
         keyManager.addKey("super-secret-key")
-        val stored = prefs().getString("keys_array", null)
+        val stored = prefs().getString("keys_array_gemini", null)
         assertNotNull(stored)
         assertFalse("raw key must not appear in prefs", stored!!.contains("super-secret-key"))
     }
@@ -127,7 +133,7 @@ class KeyManagerTest {
 
     @Test
     fun undecryptableBlob_yieldsEmptyListInsteadOfCrashing() {
-        prefs().edit().putString("keys_array", "garbage]not-ours").commit()
+        prefs().edit().putString("keys_array_gemini", "garbage]not-ours").commit()
         assertTrue(freshManager().getKeys().isEmpty())
     }
 
@@ -162,7 +168,8 @@ class KeyManagerTest {
         prefs().edit().putString("keys_array", JSONArray(listOf("old1", "old2")).toString()).commit()
         val migrated = freshManager()
         assertEquals(listOf("old1", "old2"), migrated.getKeys())
-        val stored = prefs().getString("keys_array", null)!!
+        assertNull(prefs().getString("keys_array", null))
+        val stored = prefs().getString("keys_array_gemini", null)!!
         assertFalse("must have been re-encrypted", KeyManager.isLegacyPlaintext(stored))
         assertFalse(stored.contains("old1"))
         // And still readable afterwards.
@@ -171,8 +178,52 @@ class KeyManagerTest {
 
     @Test
     fun legacyPlaintextKeys_stillReadableWhenReEncryptionFails() {
-        prefs().edit().putString("keys_array", JSONArray(listOf("old1")).toString()).commit()
+        prefs().edit().putString("keys_array_gemini", JSONArray(listOf("old1")).toString()).commit()
         assertEquals(listOf("old1"), freshManager(FakeCipher(available = false)).getKeys())
+    }
+
+    // --- per-provider isolation & legacy migration (issues #170, #209) ---
+
+    @Test
+    fun providerPools_areIsolatedAndDoNotLeakAcrossSwitches() {
+        assertTrue(keyManager.addKey("gem-key", ProviderType.GEMINI))
+        assertTrue(keyManager.addKey("groq-key", ProviderType.GROQ))
+        assertTrue(keyManager.addKey("custom-key", ProviderType.CUSTOM))
+
+        assertEquals(listOf("gem-key"), keyManager.getKeys(ProviderType.GEMINI))
+        assertEquals(listOf("groq-key"), keyManager.getKeys(ProviderType.GROQ))
+        assertEquals(listOf("custom-key"), keyManager.getKeys(ProviderType.CUSTOM))
+
+        settingsPrefs().edit().putString(PrefKeys.PROVIDER_TYPE, ProviderType.GROQ).commit()
+        assertEquals(listOf("groq-key"), keyManager.getKeys())
+        assertEquals("groq-key", keyManager.getNextKey())
+
+        settingsPrefs().edit().putString(PrefKeys.PROVIDER_TYPE, ProviderType.CUSTOM).commit()
+        assertEquals(listOf("custom-key"), keyManager.getKeys())
+    }
+
+    @Test
+    fun legacyPool_migratesOnceToActiveProvider_gemini() {
+        val encrypted = cipher.encrypt(JSONArray(listOf("legacy-gem")).toString())
+        prefs().edit().putString("keys_array", encrypted).commit()
+        settingsPrefs().edit().putString(PrefKeys.PROVIDER_TYPE, ProviderType.GEMINI).commit()
+
+        assertEquals(listOf("legacy-gem"), freshManager().getKeys())
+        assertNull(prefs().getString("keys_array", null))
+        assertEquals(encrypted, prefs().getString("keys_array_gemini", null))
+        assertTrue(freshManager().getKeys(ProviderType.GROQ).isEmpty())
+    }
+
+    @Test
+    fun legacyPool_migratesOnceToActiveProvider_groq() {
+        val encrypted = cipher.encrypt(JSONArray(listOf("legacy-groq")).toString())
+        prefs().edit().putString("keys_array", encrypted).commit()
+        settingsPrefs().edit().putString(PrefKeys.PROVIDER_TYPE, ProviderType.GROQ).commit()
+
+        assertEquals(listOf("legacy-groq"), freshManager().getKeys())
+        assertNull(prefs().getString("keys_array", null))
+        assertEquals(encrypted, prefs().getString("keys_array_groq", null))
+        assertTrue(freshManager().getKeys(ProviderType.GEMINI).isEmpty())
     }
 
     // --- getNextKey ---

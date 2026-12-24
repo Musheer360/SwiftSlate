@@ -15,6 +15,17 @@ class OpenAICompatibleClient {
 
     companion object {
         private val HTTP_PREFIX_REGEX = Regex("^HTTP_\\d+:\\s*")
+
+        internal fun buildModelProbePaths(baseUrl: String, includeFallbackPaths: Boolean = true): List<String> {
+            val trimmed = baseUrl.trimEnd('/')
+            return when {
+                !includeFallbackPaths -> listOf("$trimmed/models")
+                trimmed.endsWith("/v1", ignoreCase = true) ->
+                    listOf("$trimmed/models", "$trimmed/api/tags", "$trimmed/api/models")
+                else ->
+                    listOf("$trimmed/v1/models", "$trimmed/models", "$trimmed/api/tags", "$trimmed/api/models")
+            }
+        }
     }
 
     suspend fun validateKey(apiKey: String, endpoint: String): Result<String> = withContext(Dispatchers.IO) {
@@ -125,7 +136,11 @@ class OpenAICompatibleClient {
      * [apiKey] may be null: local servers without a configured key (Ollama, LM Studio,
      * llama.cpp) want no Authorization header at all, and sending a placeholder helps nobody.
      */
-    suspend fun fetchModels(apiKey: String?, endpoint: String): Result<List<String>> = withContext(Dispatchers.IO) {
+    suspend fun fetchModels(
+        apiKey: String?,
+        endpoint: String,
+        includeFallbackPaths: Boolean = true
+    ): Result<List<String>> = withContext(Dispatchers.IO) {
         if (EndpointValidator.validate(endpoint) != EndpointValidator.Error.NONE) {
             return@withContext Result.failure(Exception("Endpoint must be https:// or an http:// private-LAN address"))
         }
@@ -134,7 +149,7 @@ class OpenAICompatibleClient {
         // Set on the first 2xx, whatever the body: a server that answered is reachable even
         // when it lists no models, so "No models found" must win over a 404 seen elsewhere.
         var reachable = false
-        for (path in listOf("$baseUrl/v1/models", "$baseUrl/models", "$baseUrl/api/tags", "$baseUrl/api/models")) {
+        for (path in buildModelProbePaths(baseUrl, includeFallbackPaths)) {
             val probe = try {
                 httpGet(path, apiKey)
             } catch (e: Exception) {

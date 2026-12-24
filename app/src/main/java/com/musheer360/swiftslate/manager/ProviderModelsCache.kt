@@ -31,4 +31,11 @@ object ProviderModelsCache {
             ProviderType.GROQ -> groq = entry
         }
     }
+
+    fun invalidate(type: String) {
+        when (type) {
+            ProviderType.GEMINI -> gemini = null
+            ProviderType.GROQ -> groq = null
+        }
+    }
 }

@@ -31,6 +31,7 @@ import com.musheer360.swiftslate.api.ApiClientUtils
 import com.musheer360.swiftslate.api.GeminiClient
 import com.musheer360.swiftslate.api.OpenAICompatibleClient
 import com.musheer360.swiftslate.manager.KeyManager
+import com.musheer360.swiftslate.manager.ProviderModelsCache
 import com.musheer360.swiftslate.model.PrefKeys
 import com.musheer360.swiftslate.model.ProviderType
 import com.musheer360.swiftslate.provider.GroqConfig
@@ -60,9 +61,11 @@ fun KeysScreen(keyManager: KeyManager, prefs: SharedPreferences) {
     val scope = rememberCoroutineScope()
     val geminiClient = remember { GeminiClient() }
     val openAIClient = remember { OpenAICompatibleClient() }
+    val providerType = ProviderType.sanitize(prefs.getString(PrefKeys.PROVIDER_TYPE, null))
 
-    LaunchedEffect(Unit) {
-        keys = withContext(Dispatchers.IO) { keyManager.getKeys() }
+    LaunchedEffect(providerType) {
+        keys = emptyList()
+        keys = withContext(Dispatchers.IO) { keyManager.getKeys(providerType) }
     }
 
     val validAddedMsg = stringResource(R.string.keys_valid_added)
@@ -110,7 +113,7 @@ fun KeysScreen(keyManager: KeyManager, prefs: SharedPreferences) {
                         testResult = null
                         scope.launch {
                             val trimmedKey = newKey.trim()
-                            if (withContext(Dispatchers.IO) { keyManager.getKeys() }.contains(trimmedKey)) {
+                            if (withContext(Dispatchers.IO) { keyManager.getKeys(providerType) }.contains(trimmedKey)) {
                                 isTesting = false
                                 // Re-adding an existing key means the user is retrying it after a
                                 // failure — clear any invalid/rate-limit bench so the service can
@@ -121,7 +124,6 @@ fun KeysScreen(keyManager: KeyManager, prefs: SharedPreferences) {
                                 return@launch
                             }
                             val result = run {
-                                val providerType = ProviderType.sanitize(prefs.getString(PrefKeys.PROVIDER_TYPE, null))
                                 val customEndpoint = (prefs.getString(PrefKeys.CUSTOM_ENDPOINT, "") ?: "").trim()
                                 when {
                                     providerType == ProviderType.CUSTOM && customEndpoint.isBlank() -> {
@@ -140,12 +142,13 @@ fun KeysScreen(keyManager: KeyManager, prefs: SharedPreferences) {
                             }
                             isTesting = false
                             if (result.isSuccess) {
-                                if (!withContext(Dispatchers.IO) { keyManager.addKey(trimmedKey) }) {
+                                if (!withContext(Dispatchers.IO) { keyManager.addKey(trimmedKey, providerType) }) {
                                     testResult = keystoreErrorMsg
                                     testSuccess = false
                                     return@launch
                                 }
-                                keys = withContext(Dispatchers.IO) { keyManager.getKeys() }
+                                ProviderModelsCache.invalidate(providerType)
+                                keys = withContext(Dispatchers.IO) { keyManager.getKeys(providerType) }
                                 newKey = ""
                                 testResult = validAddedMsg
                                 testSuccess = true
@@ -262,9 +265,10 @@ fun KeysScreen(keyManager: KeyManager, prefs: SharedPreferences) {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     keyToDelete = null
                     scope.launch {
-                        val removed = withContext(Dispatchers.IO) { keyManager.removeKey(keyValue) }
+                        val removed = withContext(Dispatchers.IO) { keyManager.removeKey(keyValue, providerType) }
                         if (removed) {
-                            keys = withContext(Dispatchers.IO) { keyManager.getKeys() }
+                            ProviderModelsCache.invalidate(providerType)
+                            keys = withContext(Dispatchers.IO) { keyManager.getKeys(providerType) }
                         } else {
                             testResult = keystoreErrorMsg
                             testSuccess = false
