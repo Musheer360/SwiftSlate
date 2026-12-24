@@ -101,9 +101,10 @@ internal object ApiClientUtils {
             // OpenAI-style providers nest the message in an object; local servers (Ollama)
             // put a plain string in "error". Reading only the nested shape dropped the
             // latter, so every Ollama 401 degraded to the canned "Invalid API key".
-            when (val err = errorJson.opt("error")) {
-                is String -> err
-                is JSONObject -> err.optString("message", "")
+            val err = errorJson.opt("error")
+            when {
+                err is String -> err
+                err is JSONObject -> err.optString("message", "")
                 else -> ""
             }
         } catch (_: Exception) {

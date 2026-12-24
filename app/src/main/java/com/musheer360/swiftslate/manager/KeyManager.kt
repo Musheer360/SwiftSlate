@@ -1,5 +1,6 @@
 package com.musheer360.swiftslate.manager
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import com.musheer360.swiftslate.model.PrefKeys
@@ -82,6 +83,8 @@ class KeyManager internal constructor(
     private fun storageKey(provider: String): String =
         "$PREF_KEY_ARRAY_PREFIX${ProviderType.sanitize(provider)}"
 
+    // Synchronous commit() below is intentional for one-time migration durability.
+    @SuppressLint("ApplySharedPref")
     @Synchronized
     fun getKeys(provider: String = activeProvider()): List<String> {
         val normalized = ProviderType.sanitize(provider)

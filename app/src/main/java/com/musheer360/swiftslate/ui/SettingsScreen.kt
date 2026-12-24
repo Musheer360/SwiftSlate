@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -88,7 +89,7 @@ fun SettingsScreen(commandManager: CommandManager, prefs: SharedPreferences, key
 
     var triggerPrefix by remember { mutableStateOf(commandManager.getTriggerPrefix()) }
     var prefixError by remember { mutableStateOf<String?>(null) }
-    var temperature by remember { mutableStateOf(prefs.getFloat(PrefKeys.TEMPERATURE, 0.5f)) }
+    var temperature by remember { mutableFloatStateOf(prefs.getFloat(PrefKeys.TEMPERATURE, 0.5f)) }
 
     val prefixErrorLength = stringResource(R.string.settings_prefix_error_length)
     val prefixErrorWhitespace = stringResource(R.string.settings_prefix_error_whitespace)
@@ -605,7 +606,7 @@ fun SettingsScreen(commandManager: CommandManager, prefs: SharedPreferences, key
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    text = String.format("%.1f", temperature),
+                    text = String.format(LocalLocale.current.platformLocale, "%.1f", temperature),
                     fontSize = rhythm.emphasisSize,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface

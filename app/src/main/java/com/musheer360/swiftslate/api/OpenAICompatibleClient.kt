@@ -68,7 +68,7 @@ class OpenAICompatibleClient {
                     404 -> {
                         // Some local servers (Ollama) only serve the OpenAI-compatible API
                         // under /v1; the stored endpoint may just be missing that suffix.
-                        connection?.disconnect()
+                        connection.disconnect()
                         connection = null
                         if (probeModels("$baseUrl/v1/models", apiKey)) {
                             Result.failure(Exception(ApiClientUtils.NEEDS_V1_MARKER))

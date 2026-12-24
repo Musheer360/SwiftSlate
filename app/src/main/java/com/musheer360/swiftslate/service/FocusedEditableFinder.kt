@@ -96,6 +96,8 @@ internal class AccessibilityFocusNode(val node: AccessibilityNodeInfo) : FocusNo
 
     override fun recycle() {
         try {
+            // Still required on API 26–32; no-op on API 33+.
+            @Suppress("DEPRECATION")
             node.recycle()
         } catch (_: Exception) {
         }
