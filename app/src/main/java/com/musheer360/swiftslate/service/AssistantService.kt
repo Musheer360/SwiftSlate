@@ -468,18 +468,6 @@ class AssistantService : AccessibilityService() {
     }
 
     private fun processCommand(source: AccessibilityNodeInfo, text: String, command: Command) {
-        if (!keyManager.keystoreAvailable) {
-            // keys_keystore_error rather than toast_keystore_unavailable: the latter tells the
-            // user to reinstall, which destroys every key, command and setting, and does not
-            // address the usual cause (the KeyStore key being invalidated by a lock-screen
-            // change, where re-adding the keys is enough). Both strings are already localized.
-            handler.post { overlayToast.show(getString(R.string.keys_keystore_error)) }
-            cancelWatchdog()
-            isProcessing.set(false)
-            recycleIfUnowned(source)
-            return
-        }
-
         currentJob = serviceScope.launch {
             val thisJob = coroutineContext[Job]
             val originalText = text

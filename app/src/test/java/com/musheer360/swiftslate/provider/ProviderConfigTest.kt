@@ -137,4 +137,14 @@ class ProviderConfigTest {
         assertEquals(EndpointValidator.Error.INVALID, EndpointValidator.validate("http://"))
         assertEquals(EndpointValidator.Error.INVALID, EndpointValidator.validate("http:// 192.168.1.5:8080"))
     }
+
+    @Test
+    fun endpointValidator_isPrivateEndpoint() {
+        assertTrue(EndpointValidator.isPrivateEndpoint("http://localhost:8080/v1"))
+        assertTrue(EndpointValidator.isPrivateEndpoint("http://127.0.0.1:11434/v1"))
+        assertTrue(EndpointValidator.isPrivateEndpoint("https://my-nas.local/v1"))
+        assertFalse(EndpointValidator.isPrivateEndpoint("https://api.openai.com/v1"))
+        assertFalse(EndpointValidator.isPrivateEndpoint("http://8.8.8.8/v1"))
+        assertFalse(EndpointValidator.isPrivateEndpoint(""))
+    }
 }

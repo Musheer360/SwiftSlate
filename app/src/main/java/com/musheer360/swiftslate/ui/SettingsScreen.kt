@@ -54,7 +54,6 @@ fun SettingsScreen(commandManager: CommandManager, prefs: SharedPreferences, key
     val uriHandler = LocalUriHandler.current
 
     val scope = rememberCoroutineScope()
-    var saveEndpointJob by remember { mutableStateOf<Job?>(null) }
     var saveModelJob by remember { mutableStateOf<Job?>(null) }
     var modelFetchJob by remember { mutableStateOf<Job?>(null) }
 
@@ -230,20 +229,21 @@ fun SettingsScreen(commandManager: CommandManager, prefs: SharedPreferences, key
 
     DisposableEffect(Unit) {
         onDispose {
-            saveEndpointJob?.cancel()
             saveModelJob?.cancel()
             val editor = prefs.edit()
             var needsWrite = false
-            if (customEndpoint != (prefs.getString(PrefKeys.CUSTOM_ENDPOINT, "") ?: "")) {
-                val isValid = customEndpoint.isBlank() ||
-                    EndpointValidator.validate(customEndpoint) == EndpointValidator.Error.NONE
+            val trimmedEndpoint = customEndpoint.trim()
+            if (trimmedEndpoint != (prefs.getString(PrefKeys.CUSTOM_ENDPOINT, "") ?: "")) {
+                val isValid = trimmedEndpoint.isBlank() ||
+                    EndpointValidator.validate(trimmedEndpoint) == EndpointValidator.Error.NONE
                 if (isValid) {
-                    editor.putString(PrefKeys.CUSTOM_ENDPOINT, customEndpoint)
+                    editor.putString(PrefKeys.CUSTOM_ENDPOINT, trimmedEndpoint)
                     needsWrite = true
                 }
             }
-            if (customModel != (prefs.getString(PrefKeys.CUSTOM_MODEL, "") ?: "")) {
-                editor.putString(PrefKeys.CUSTOM_MODEL, customModel)
+            val trimmedModel = customModel.trim()
+            if (trimmedModel != (prefs.getString(PrefKeys.CUSTOM_MODEL, "") ?: "")) {
+                editor.putString(PrefKeys.CUSTOM_MODEL, trimmedModel)
                 needsWrite = true
             }
             if (needsWrite) editor.apply()
@@ -437,23 +437,23 @@ fun SettingsScreen(commandManager: CommandManager, prefs: SharedPreferences, key
                 SlateTextField(
                     value = customEndpoint,
                     onValueChange = {
+                        val trimmed = it.trim()
                         customEndpoint = it
                         // The endpoint changed — a previously fetched model list no longer
                         // describes this server.
                         customModels = emptyList()
                         fetchMessage = null
                         endpointError = when {
-                            it.isBlank() -> null
-                            it.contains(" ") -> endpointErrorSpaces
-                            EndpointValidator.validate(it) == EndpointValidator.Error.NONE -> null
+                            trimmed.isBlank() -> null
+                            trimmed.contains(" ") -> endpointErrorSpaces
+                            EndpointValidator.validate(trimmed) == EndpointValidator.Error.NONE -> null
                             else -> endpointErrorScheme
                         }
                         if (endpointError == null) {
-                            saveEndpointJob?.cancel()
-                            saveEndpointJob = scope.launch {
-                                delay(500)
-                                prefs.edit().putString(PrefKeys.CUSTOM_ENDPOINT, it).remove(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT).apply()
-                            }
+                            prefs.edit()
+                                .putString(PrefKeys.CUSTOM_ENDPOINT, trimmed)
+                                .remove(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT)
+                                .apply()
                         }
                     },
                     placeholder = { Text(stringResource(R.string.settings_endpoint_placeholder)) },
@@ -544,7 +544,7 @@ fun SettingsScreen(commandManager: CommandManager, prefs: SharedPreferences, key
                             fetchMessage = null
                             scope.launch {
                                 val result = withContext(Dispatchers.IO) {
-                                    openAIClient.fetchModels(apiKeys.firstOrNull(), customEndpoint)
+                                    openAIClient.fetchModels(apiKeys.firstOrNull(), customEndpoint.trim())
                                 }
                                 isFetchingModels = false
                                 result.onSuccess { ids ->
@@ -555,6 +555,15 @@ fun SettingsScreen(commandManager: CommandManager, prefs: SharedPreferences, key
                                     } else {
                                         customModels = ids
                                         customModelExpanded = false
+                                        if (customModel.isBlank()) {
+                                            val firstModel = ids.first()
+                                            customModel = firstModel
+                                            saveModelJob?.cancel()
+                                            prefs.edit()
+                                                .putString(PrefKeys.CUSTOM_MODEL, firstModel)
+                                                .remove(PrefKeys.STRUCTURED_OUTPUT_DISABLED_AT)
+                                                .apply()
+                                        }
                                         fetchMessage = String.format(modelsLoadedMsg, ids.size)
                                         fetchSuccess = true
                                     }
@@ -570,7 +579,7 @@ fun SettingsScreen(commandManager: CommandManager, prefs: SharedPreferences, key
                                 }
                             }
                         },
-                        enabled = customEndpoint.isNotBlank() && endpointError == null && !isFetchingModels
+                        enabled = customEndpoint.trim().isNotBlank() && endpointError == null && !isFetchingModels
                     ) {
                         Text(if (isFetchingModels) fetchingModelsMsg else fetchModelsMsg)
                     }

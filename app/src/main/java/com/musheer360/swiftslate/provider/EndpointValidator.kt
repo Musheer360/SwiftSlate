@@ -30,6 +30,13 @@ object EndpointValidator {
         return Error.NONE
     }
 
+    /** Whether [endpoint] is valid and targets a private-LAN host (safe for keyless requests). */
+    fun isPrivateEndpoint(endpoint: String): Boolean {
+        if (validate(endpoint) != Error.NONE) return false
+        val host = try { URI(endpoint).host } catch (_: Exception) { return false }
+        return !host.isNullOrEmpty() && isPrivateHost(host)
+    }
+
     /** Whether [host] is a private-LAN hostname or IP address. */
     fun isPrivateHost(host: String): Boolean {
         // URI.getHost() returns IPv6 literals with brackets ([::1]) — strip them.

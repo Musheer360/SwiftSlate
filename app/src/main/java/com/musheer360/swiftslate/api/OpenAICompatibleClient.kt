@@ -259,7 +259,9 @@ class OpenAICompatibleClient {
                 .openConnection() as HttpURLConnection
             connection.requestMethod = "POST"
             connection.setRequestProperty("Content-Type", "application/json")
-            connection.setRequestProperty("Authorization", "Bearer $apiKey")
+            if (apiKey.isNotBlank()) {
+                connection.setRequestProperty("Authorization", "Bearer $apiKey")
+            }
             connection.doOutput = true
             connection.connectTimeout = 30_000
             connection.readTimeout = 60_000
