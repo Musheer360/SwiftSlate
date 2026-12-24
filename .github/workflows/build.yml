@@ -139,7 +139,7 @@ jobs:
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-encryption-key: ${{ secrets.GRADLE_CACHE_ENCRYPTION_KEY }}
-          gradle-home-cache-cleanup: true
+          cache-cleanup: on-success
           # Pull requests consume the cache but never write it, so a PR cannot
           # influence what a later release build compiles against.
           cache-read-only: ${{ github.event_name == 'pull_request' }}
@@ -184,7 +184,7 @@ jobs:
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-encryption-key: ${{ secrets.GRADLE_CACHE_ENCRYPTION_KEY }}
-          gradle-home-cache-cleanup: true
+          cache-cleanup: on-success
           # Pull requests consume the cache but never write it, so a PR cannot
           # influence what a later release build compiles against.
           cache-read-only: ${{ github.event_name == 'pull_request' }}
@@ -236,7 +236,7 @@ jobs:
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-encryption-key: ${{ secrets.GRADLE_CACHE_ENCRYPTION_KEY }}
-          gradle-home-cache-cleanup: true
+          cache-cleanup: on-success
           # Pull requests consume the cache but never write it, so a PR cannot
           # influence what a later release build compiles against.
           cache-read-only: ${{ github.event_name == 'pull_request' }}
@@ -381,7 +381,16 @@ jobs:
           DIR="fastlane/metadata/android/en-US/changelogs"
           mkdir -p "$DIR"
           # F-Droid renders these as plain text and truncates around 500 chars.
-          head -c 480 /tmp/changelog.md > "$DIR/${VERSION_CODE}.txt"
+          # Keep whole lines within 480 bytes; fall back to byte-slicing only if line 1 alone exceeds it.
+          awk '{
+            len = length($0) + 1
+            if (total + len > 480) exit
+            print
+            total += len
+          }' /tmp/changelog.md > "$DIR/${VERSION_CODE}.txt"
+          if [ ! -s "$DIR/${VERSION_CODE}.txt" ]; then
+            head -c 480 /tmp/changelog.md > "$DIR/${VERSION_CODE}.txt"
+          fi
           # Stage first: `git diff` does not report untracked files, so checking the working
           # tree before staging always reported "no changes" for a brand new changelog and
           # skipped the commit entirely.
@@ -484,7 +493,7 @@ jobs:
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-encryption-key: ${{ secrets.GRADLE_CACHE_ENCRYPTION_KEY }}
-          gradle-home-cache-cleanup: true
+          cache-cleanup: on-success
           cache-read-only: true
 
       - name: Build preview APK
