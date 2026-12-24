@@ -309,4 +309,28 @@ class ApiClientUtilsTest {
             OpenAICompatibleClient.buildModelProbePaths("http://localhost:11434", includeFallbackPaths = true)
         )
     }
+
+    // --- isUnsupportedTemperatureError (issue #187) ---
+
+    @Test
+    fun isUnsupportedTemperatureError_matchesRejectionMessages() {
+        assertTrue(
+            ApiClientUtils.isUnsupportedTemperatureError(
+                "HTTP_400: Unsupported value: 'temperature' does not support 0.5 with this model. Only the default (1) value is supported."
+            )
+        )
+        assertTrue(
+            ApiClientUtils.isUnsupportedTemperatureError(
+                "Unsupported parameter: 'temperature' is not supported with this model."
+            )
+        )
+        assertTrue(
+            ApiClientUtils.isUnsupportedTemperatureError(
+                "Invalid temperature: only the default value is allowed"
+            )
+        )
+        assertFalse(ApiClientUtils.isUnsupportedTemperatureError(""))
+        assertFalse(ApiClientUtils.isUnsupportedTemperatureError("HTTP_400: max_tokens is not supported"))
+        assertFalse(ApiClientUtils.isUnsupportedTemperatureError("Temperature sensor reading failed"))
+    }
 }

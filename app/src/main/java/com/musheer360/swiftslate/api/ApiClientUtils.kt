@@ -184,6 +184,20 @@ internal object ApiClientUtils {
         return if (apiMessage.isNotEmpty()) apiMessage else fallbackMessage
     }
 
+    /**
+     * Whether a 400/422 error message indicates the model rejects the `temperature`
+     * sampling parameter (e.g. OpenAI reasoning/newer models such as gpt-6-luna / o1 / gpt-5).
+     */
+    fun isUnsupportedTemperatureError(errorMessage: String): Boolean {
+        if (errorMessage.isBlank()) return false
+        val lower = errorMessage.lowercase(Locale.ROOT)
+        if (!lower.contains("temperature")) return false
+        return lower.contains("unsupported") ||
+            lower.contains("not supported") ||
+            lower.contains("does not support") ||
+            lower.contains("only the default")
+    }
+
     /** Provider machine-readable reason, e.g. Groq's error.code (json_validate_failed). */
     fun extractApiErrorCode(errorBody: String): String {
         if (errorBody.isBlank()) return ""

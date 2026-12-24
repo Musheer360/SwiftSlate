@@ -217,17 +217,33 @@ class OpenAICompatibleClient {
         useJsonObjectMode: Boolean = false,
         extraParams: Map<String, Any> = emptyMap()
     ): Result<GenerateResult> = withContext(Dispatchers.IO) {
-        var result = doGenerate(prompt, text, apiKey, model, temperature, endpoint, useJsonObjectMode, extraParams)
+        var result = doGenerate(prompt, text, apiKey, model, temperature, endpoint, useJsonObjectMode, extraParams, includeTemperature = true)
 
         // Retry once for transient network/server errors (with 1.5s backoff)
         if (result.isFailure && result.exceptionOrNull().isTransientNetwork()) {
             kotlinx.coroutines.delay(1500)
-            result = doGenerate(prompt, text, apiKey, model, temperature, endpoint, useJsonObjectMode, extraParams)
+            result = doGenerate(prompt, text, apiKey, model, temperature, endpoint, useJsonObjectMode, extraParams, includeTemperature = true)
+        }
+
+        // Some newer/reasoning models (e.g. gpt-6-luna, o1, gpt-5) reject non-default temperature
+        // with HTTP 400/422. Retry once without temperature so they work transparently.
+        if (result.isFailure && isTemperatureRejection(result.exceptionOrNull())) {
+            result = doGenerate(prompt, text, apiKey, model, temperature, endpoint, useJsonObjectMode, extraParams, includeTemperature = false)
+            if (result.isFailure && result.exceptionOrNull().isTransientNetwork()) {
+                kotlinx.coroutines.delay(1500)
+                result = doGenerate(prompt, text, apiKey, model, temperature, endpoint, useJsonObjectMode, extraParams, includeTemperature = false)
+            }
         }
 
         val cleaned = stripHttpPrefix(result.map { it.text })
         val meta = result.getOrNull()
         cleaned.map { GenerateResult(it, meta?.structuredOutputFailed == true, meta?.truncated == true) }
+    }
+
+    private fun isTemperatureRejection(error: Throwable?): Boolean {
+        val msg = error?.message ?: return false
+        return (msg.startsWith("HTTP_400:") || msg.startsWith("HTTP_422:")) &&
+            ApiClientUtils.isUnsupportedTemperatureError(msg)
     }
 
     private fun stripHttpPrefix(result: Result<String>): Result<String> {
@@ -247,7 +263,8 @@ class OpenAICompatibleClient {
         temperature: Double,
         endpoint: String,
         withJsonObject: Boolean = false,
-        extraParams: Map<String, Any> = emptyMap()
+        extraParams: Map<String, Any> = emptyMap(),
+        includeTemperature: Boolean = true
     ): Result<GenerateResult> {
         if (EndpointValidator.validate(endpoint) != EndpointValidator.Error.NONE) {
             return Result.failure(Exception("Endpoint must be https:// or an http:// private-LAN address"))
@@ -285,7 +302,9 @@ class OpenAICompatibleClient {
                         put("content", ApiClientUtils.wrapUserText(text))
                     })
                 })
-                put("temperature", temperature)
+                if (includeTemperature) {
+                    put("temperature", temperature)
+                }
                 if (withJsonObject) {
                     put("response_format", JSONObject().apply {
                         put("type", "json_object")
