@@ -13,6 +13,7 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -136,7 +137,8 @@ fun SwiftSlateMainScreen(vm: SwiftSlateViewModel = viewModel()) {
 
         AnimatedContent(
             targetState = selectedTab,
-            modifier = Modifier.padding(innerPadding),
+            // Consumed so imePadding() in a screen doesn't count the bottom bar twice.
+            modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
             transitionSpec = {
                 val direction = if (targetState.ordinal > initialState.ordinal)
                     AnimatedContentTransitionScope.SlideDirection.Left

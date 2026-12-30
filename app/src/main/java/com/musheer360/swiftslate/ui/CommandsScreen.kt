@@ -11,8 +11,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Close
@@ -91,6 +93,8 @@ fun CommandsScreen(commandManager: CommandManager) {
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer { }
+            // Keep the add/edit form above the keyboard.
+            .imePadding()
             .padding(horizontal = rhythm.screenPaddingH, vertical = rhythm.screenPaddingV)
     ) {
         ScreenTitle(stringResource(R.string.commands_title))
@@ -335,7 +339,8 @@ fun CommandsScreen(commandManager: CommandManager) {
                     shrinkTowards = Alignment.Top
                 ) + fadeOut(tween(150))
             ) {
-                Column {
+                // Scrollable so Save stays reachable when the keyboard leaves too little room.
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Spacer(modifier = Modifier.height(rhythm.groupGap))
                     SingleChoiceSegmentedButtonRow(
                         modifier = Modifier.fillMaxWidth()
